@@ -1,184 +1,79 @@
-# MentorIA — Casos de Uso
+# LexFonte — Casos de Uso
 
 | | |
 |---|---|
 | **Versão** | 1.0 |
-| **Data** | 30 de novembro de 2026 |
+| **Data** | 01 de janeiro de 2027 |
 | **Autor** | Sérgio Feitosa |
-| **Referências** | `docs/project-charter.md` · `docs/requisitos.md` |
-| **Status** | Aprovado (v1) |
+| **Referências** | `docs/requisitos.md` · `docs/user-stories.md` · `docs/project-charter.md` |
+| **Ator principal** | Usuário (single-user, na própria máquina) |
+| **Status** | Aprovado no pivô de 01/01/2027 (domínio jurídico; corpus inicial: CDC) |
 
-## Atores
+## UC01 — Cadastrar e remover diploma legal
 
-- **Estudante (ator primário)** — usuário-piloto da v1; estuda com os próprios materiais, na própria máquina.
-- **Sistema MentorIA** — indexa, recupera, gera e **cita a fonte**.
-- **Provedor de IA (ator secundário / sistema externo)** — Ollama local (`llama3.2:3b` para chat, `nomic-embed-text` para embeddings); executa as chamadas de inferência.
+**Objetivo:** montar a base de legislação consultável.
+1. O usuário cadastra um diploma informando título, tipo de norma, número/ano (ex.: `8.078/1990`)
+   e a fonte oficial (URL).
+2. O sistema valida os dados, persiste o diploma com status `CADASTRADO` e devolve seu identificador.
+3. O usuário pode listar os diplomas cadastrados (com status) e remover qualquer um deles.
 
-Suposições: app rodando; banco H2 (dev) acessível; ao menos um material `pronto` para UC02–UC05.
+**Alternativas:** dados inválidos → erro 4xx acionável, nada é salvo. Remoção de diploma já
+indexado apaga também seus trechos indexados (a partir da Sprint 4).
 
-## Sumário dos casos de uso
+## UC02 — Indexar diploma (ingestão + chunking jurídico)
 
-| UC | Caso de uso | RFs |
-|----|-------------|-----|
-| [UC01](#uc01--adicionar-material-de-estudo) | Adicionar material de estudo | RF01–RF06 |
-| [UC02](#uc02--consultar-com-citação) | Consultar com citação | RF07–RF10 |
-| [UC03](#uc03--estudar-com-flashcards) | Estudar com flashcards | RF11–RF12 |
-| [UC04](#uc04--quiz-com-correção-explicada) | Quiz com correção explicada | RF13–RF14 |
-| [UC05](#uc05--sessão-de-estudo-socrático) | Sessão de estudo socrático | RF15–RF16 |
-| [UC06](#uc06--avaliar-resposta-feedback) | Avaliar resposta | RF21–RF22 |
+**Objetivo:** transformar o arquivo de texto de um diploma em trechos pesquisáveis.
+1. O usuário envia o arquivo de texto (TXT/Markdown) de um diploma já cadastrado.
+2. O sistema extrai o texto, divide em trechos por artigo (parágrafo/inciso quando o artigo for
+   longo), preservando diploma, número/ano, artigo, parágrafo, inciso e ordem.
+3. O sistema gera o embedding de cada trecho via provedor de IA configurado.
+4. O diploma termina com status `INDEXADO` — ou `ERRO` com motivo legível, podendo ser reenviado.
 
----
+**Alternativas:** formato não suportado ou texto sem artigos reconhecíveis → erro acionável,
+diploma **não** é marcado como indexado.
 
-## UC01 — Adicionar material de estudo
+## UC03 — Consultar a legislação com citação
 
-| | |
-|---|---|
-| **Ator primário** | Estudante |
-| **Gatilho** | Estudante deseja enriquecer a base com um novo material |
-| **Pré-condições** | Aplicação rodando; arquivo PDF, MD ou TXT disponível; upload via API habilitado |
-| **Pós-condições** | Material indexado e **citável** (status `pronto`); ou `erro` com motivo registrado |
+**Objetivo:** responder à pergunta do usuário somente com base nos trechos recuperados.
+1. O usuário faz uma pergunta em linguagem comum, podendo limitar a busca a um diploma específico.
+2. O sistema gera o embedding da pergunta e busca os trechos mais relevantes (similaridade semântica).
+3. O sistema gera a resposta **exclusivamente** a partir desses trechos, exibindo para cada afirmação
+   a citação (diploma + número/ano + artigo, parágrafo/inciso quando houver) e o trecho correspondente.
+4. A resposta é exibida com o disclaimer de consulta informativa.
 
-**Fluxo principal**
+**Alternativas:** (a) nenhum trecho relevante → recusa explícita ("não há texto legal suficiente
+na base para essa pergunta"), sem resposta inventada; (b) provedor de IA indisponível → erro
+amigável com diagnóstico, sem resposta inventada.
 
-1. Estudante envia o arquivo via `POST /api/materials` (`multipart/form-data`).
-2. Sistema valida formato e tamanho.
-3. Sistema persiste a referência do material e dispara a indexação.
-4. Sistema divide o conteúdo em *chunks*, preservando metadados (arquivo, posição/página aproximada).
-5. Sistema gera embeddings de cada *chunk* via Ollama (`nomic-embed-text`).
-6. Sistema conclui a indexação (status `pronto`) e confirma ao estudante.
+## UC04 — Avaliar a resposta (feedback duplo)
 
-**Fluxos alternativos**
+**Objetivo:** registrar a qualidade percebida e a qualidade da citação.
+1. Diante de uma resposta exibida, o usuário registra se ela foi útil (sim/não) e se a citação
+   está correta (sim/não), com comentário opcional.
+2. O sistema vincula o feedback àquela consulta específica.
 
-- **2a.** Formato não suportado ou arquivo corrompido → sistema rejeita com mensagem explícita (status `erro`); nada é indexado.
-- **5a.** Provedor de embeddings indisponível → status `erro`; estudante pode reindexar (`RF05`).
-- **1x.** Operações de gestão do acervo — **listar** (RF03), **remover** (RF04) e **reindexar** (RF05) — usam o mesmo ator e a mesma API REST; ausência de UC próprio é decisão de enxutez, não esquecimento.
+**Alternativas:** nenhuma avaliação → a consulta fica registrada normalmente; feedback é sempre opcional.
 
----
+## UC05 — Exportar consulta
 
-## UC02 — Consultar com citação
+**Objetivo:** gerar um registro portátil da consulta com suas fontes.
+1. O usuário escolhe uma consulta do histórico e solicita a exportação.
+2. O sistema gera um arquivo Markdown com pergunta, resposta, citações, trechos-fonte,
+   fonte oficial e disclaimer.
 
-| | |
-|---|---|
-| **Ator primário** | Estudante |
-| **Gatilho** | Estudante tem uma dúvida sobre o conteúdo estudado |
-| **Pré-condições** | Ao menos um material com status `pronto` |
-| **Pós-condições** | Resposta entregue **com as fontes**; interação registrada para métricas |
+## UC06 — Rever o histórico de consultas
 
-**Fluxo principal**
-
-1. Estudante envia a pergunta.
-2. Sistema gera o embedding da pergunta.
-3. Sistema recupera os *top-k* trechos por similaridade semântica.
-4. Sistema monta o contexto (trechos + instrução obrigatória de citação) e chama o provedor de chat (`llama3.2:3b`).
-5. Sistema exibe a resposta **com a lista de fontes** (arquivo + posição aproximada).
-6. Estudante pode avaliar a resposta (UC06).
-
-**Fluxos alternativos**
-
-- **3a.** Nenhum trecho acima do limiar de relevância → sistema responde que **não há material suficiente** e não inventa (regra RN02/RF10).
-- **4a.** Provedor de IA indisponível → erro amigável + log; **nenhuma resposta alucinada** é exibida.
-
----
-
-## UC03 — Estudar com flashcards
-
-| | |
-|---|---|
-| **Ator primário** | Estudante |
-| **Gatilho** | Estudante quer revisar ativamente um material |
-| **Pré-condições** | Material com status `pronto` |
-| **Pós-condições** | Flashcards persistidos com status de revisão (`aprendido` / `revisar`) |
-
-**Fluxo principal**
-
-1. Estudante seleciona o material e solicita flashcards.
-2. Sistema gera os cartões (pergunta/resposta) a partir exclusivamente dos chunks do material.
-3. Estudante revisa os cartões e marca cada um como `aprendido` ou `revisar`.
-4. Sistema persiste os status para sessões futuras.
-
-**Fluxos alternativos**
-
-- **2a.** Material sem texto utilizável (ex.: PDF escaneado sem OCR) → sistema informa e não gera cartões.
-- **2b.** Provedor falha → erro claro; material e flashcards anteriores permanecem intactos.
-
----
-
-## UC04 — Quiz com correção explicada
-
-| | |
-|---|---|
-| **Ator primário** | Estudante |
-| **Gatilho** | Estudante quer testar retenção antes de uma avaliação real |
-| **Pré-condições** | Material com status `pronto` |
-| **Pós-condições** | Resultado corrigido; cada questão com explicação e fonte |
-
-**Fluxo principal**
-
-1. Estudante seleciona material e quantidade de questões.
-2. Sistema gera múltipla escolha a partir do material; estudante responde.
-3. Estudante envia as respostas.
-4. Sistema corrige, exibe a alternativa correta de cada questão, uma **explicação** e a **fonte**.
-5. Estudante pode pedir nova geração de questões.
-
-**Fluxos alternativos**
-
-- **2a.** Questão sem seleção → marcada como *não respondida* e pontuada como incorreta, sem travar o envio das demais.
-- **4a.** Provedor falha na correção → respostas ficam salvas; correção pode ser reexecutada.
-
----
-
-## UC05 — Sessão de estudo socrático
-
-| | |
-|---|---|
-| **Ator primário** | Estudante |
-| **Gatilho** | Estudante quer dominar um tema por raciocínio próprio |
-| **Pré-condições** | Tema/material selecionado |
-| **Pós-condições** | Conversa registrada; estudante conduzido (nunca "despejo" de resposta) |
-
-**Fluxo principal**
-
-1. Estudante ativa o modo socrático sobre um material/tema.
-2. Sistema conduz por **perguntas**, sem entregar a resposta direta.
-3. Estudante responde; sistema avalia e aprofunda com novas perguntas, mirando a lacuna de raciocínio.
-4. Sistema revela a síntese final **somente quando**: o raciocínio demonstrar domínio, **ou** o estudante pedir explicitamente ("quero a resposta").
-
-**Fluxos alternativos**
-
-- **4a.** Estudante pede a resposta direta a qualquer momento → sistema sintetiza do material, cita a fonte e registra o evento (útil para métricas de maturidade do modo).
-- **3a.** Estudante trava/para → sistema simplifica a próxima pergunta em vez de dar a resposta.
-
----
-
-## UC06 — Avaliar resposta (feedback)
-
-| | |
-|---|---|
-| **Ator primário** | Estudante |
-| **Gatilho** | Uma resposta de UC02/UC04/UC05 foi entregue |
-| **Pré-condições** | Resposta visível no histórico da sessão |
-| **Pós-condições** | Feedback registrado (`👍`/`👎` + comentário opcional) e agregado às métricas |
-
-**Fluxo principal**
-
-1. Estudante envia `👍` ou `👎` e (opcionalmente) um comentário.
-2. Sistema registra o feedback vinculado à resposta.
-3. Contadores agregados atualizados e expostos em `/actuator/metrics`.
-
-**Fluxos alternativos**
-
-- **1a.** Feedback sem comentário → aceito normalmente.
-- **2a.** Estudante ignora a etapa → nenhuma ação; o fluxo de estudo segue sem atrito (RN05).
-
----
+**Objetivo:** retomar pesquisas anteriores com as mesmas citações da época.
+1. O usuário lista o histórico (pergunta, resposta, citações, instante), da mais recente para a mais antiga.
+2. Ao abrir uma consulta, o sistema exibe exatamente o que foi respondido e citado naquele momento.
 
 ## Rastreabilidade — UC × RF × Sprint
 
 | Caso de uso | Requisitos | Sprint |
-|-------------|-----------|--------|
-| UC01 Adicionar material | RF01–RF06, RF05 | 3 |
-| UC02 Consultar com citação | RF07–RF10, RF17–RF20 | 2–3 |
-| UC03 Flashcards | RF11–RF12 | 4 |
-| UC04 Quiz | RF13–RF14 | 4 |
-| UC05 Modo socrático | RF15–RF16 | 5 |
-| UC06 Avaliar resposta | RF21–RF22 | 3 (uso) / 7 (métricas) |
+|------------|------------|--------|
+| UC01 Cadastrar/remover diploma | RF01–RF03 | 2 (registro) / 4 (trechos) |
+| UC02 Indexar diploma | RF04–RF07 | 4 |
+| UC03 Consultar com citação | RF08–RF10, RF15–RF18 | 3 (IA plugável) / 4 (RAG) |
+| UC04 Avaliar resposta | RF12, RF13 | 5 |
+| UC05 Exportar consulta | RF14 | 5 |
+| UC06 Histórico | RF11 | 5 |
