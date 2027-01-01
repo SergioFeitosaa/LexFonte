@@ -1,13 +1,13 @@
-package com.sergiofeitosa.mentor_ia;
+package com.sergiofeitosa.lexfonte;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class MentorIaApplicationTests {
+class LexFonteApplicationTests {
 
-	@Test
-	void contextLoads() {
-	}
+    @Test
+    void contextLoads() {
+    }
 
 }
